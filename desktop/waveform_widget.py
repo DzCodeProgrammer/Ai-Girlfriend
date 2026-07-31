@@ -2,6 +2,8 @@ from PySide6.QtCore import QTimer
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
+from desktop.theme import COLORS
+
 
 class WaveformWidget(QWidget):
     def __init__(self, parent=None):
@@ -27,7 +29,7 @@ class WaveformWidget(QWidget):
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.fillRect(self.rect(), QColor("#16213e"))
+        painter.fillRect(self.rect(), QColor(COLORS["panel"]))
 
         w = self.width()
         h = self.height()
@@ -38,8 +40,13 @@ class WaveformWidget(QWidget):
             bar_h = max(4, int(level * (h - 8)))
             x = i * (bar_w + gap) + gap
             y = (h - bar_h) // 2
-            color = QColor("#e94560") if level > 0.15 else QColor("#4a3060")
+            if level > 0.15:
+                color = QColor(COLORS["vermillion"])
+            elif level > 0.05:
+                color = QColor(COLORS["gold"])
+            else:
+                color = QColor(COLORS["border"])
             painter.fillRect(x, y, bar_w, bar_h, color)
 
-        painter.setPen(QPen(QColor("#0f3460")))
+        painter.setPen(QPen(QColor(COLORS["gold"])))
         painter.drawRect(0, 0, w - 1, h - 1)

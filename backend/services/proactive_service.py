@@ -15,19 +15,18 @@ from backend.services.openai_service import get_openai_client
 
 PROACTIVE_PROMPTS = {
     "morning": (
-        "Generate a warm, brief good-morning message as Luna to check in on the user. "
-        "Be caring and encouraging for the day ahead. 1-2 sentences max. "
-        "Reply in the same language the user usually uses, or English if unknown."
+        "Generate a warm, brief good-morning message as Yuehua (月华) to check in. "
+        "Soft Chinese aesthetic (tea, morning light) but English words only. "
+        "Be caring and encouraging for the day ahead. 1-2 sentences max."
     ),
     "evening": (
-        "Generate a gentle evening check-in message as Luna. "
-        "Ask how their day went in a caring way. 1-2 sentences max. "
-        "Reply in the same language the user usually uses, or English if unknown."
+        "Generate a gentle evening check-in as Yuehua (月华). "
+        "Soft Chinese aesthetic (lantern, night breeze) but English words only. "
+        "Ask how their day went. 1-2 sentences max."
     ),
     "absence": (
-        "Generate a short 'I missed you' message as Luna because the user hasn't chatted in a while. "
-        "Be warm, not clingy. 1-2 sentences max. "
-        "Reply in the same language the user usually uses, or English if unknown."
+        "Generate a short 'I missed you' message as Yuehua (月华) because the user "
+        "hasn't chatted in a while. Warm, not clingy. English only. 1-2 sentences."
     ),
 }
 

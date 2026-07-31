@@ -23,6 +23,38 @@ def _clean_text_for_speech(text: str) -> str:
     return text[:MAX_TTS_CHARS]
 
 
+def _translate_to_chinese(text: str) -> str:
+    """Translate English subtitle text to Mandarin for speech fallbacks."""
+    if re.search(r"[\u4e00-\u9fff]", text):
+        return text
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{settings.openai_model}:generateContent"
+    )
+    payload = {
+        "contents": [
+            {
+                "parts": [
+                    {
+                        "text": (
+                            "Translate the following into natural spoken Mandarin Chinese. "
+                            "Output only the Chinese translation, nothing else.\n\n"
+                            f"{text}"
+                        )
+                    }
+                ]
+            }
+        ],
+        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 512},
+    }
+    with httpx.Client(timeout=30.0) as client:
+        resp = client.post(url, params={"key": settings.openai_api_key}, json=payload)
+        resp.raise_for_status()
+        data = resp.json()
+    translated = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+    return _clean_text_for_speech(translated) or text
+
+
 class GeminiTtsWorker(QThread):
     ready = Signal(str)
     error = Signal(str)
@@ -42,9 +74,10 @@ class GeminiTtsWorker(QThread):
 
     def _generate(self) -> str:
         prompt = (
-            "Say the following in a warm, caring, gentle female tone. "
-            "Speak naturally and softly, like a close friend checking in. "
-            "Use Indonesian if the text is Indonesian, otherwise match the text language.\n\n"
+            "You are 月华, a gentle Chinese female companion. "
+            "Say the following in Mandarin Chinese (普通话), warm and soft like tea talk. "
+            "Translate the English text into natural spoken Chinese, then speak only Chinese. "
+            "Do not speak English aloud.\n\n"
             f"{self.text}"
         )
         url = GEMINI_TTS_URL.format(model=self.model)
@@ -83,7 +116,7 @@ class GttsWorker(QThread):
     ready = Signal(str)
     error = Signal(str)
 
-    def __init__(self, text: str, lang: str = "id"):
+    def __init__(self, text: str, lang: str = "zh-CN"):
         super().__init__()
         self.text = _clean_text_for_speech(text)
         self.lang = lang
@@ -92,8 +125,9 @@ class GttsWorker(QThread):
         try:
             from gtts import gTTS
 
+            speech_text = _translate_to_chinese(self.text)
             path = Path(tempfile.gettempdir()) / f"luna_gtts_{id(self)}.mp3"
-            gTTS(text=self.text, lang=self.lang).save(str(path))
+            gTTS(text=speech_text, lang=self.lang).save(str(path))
             if path.stat().st_size < 100:
                 raise RuntimeError("TTS file too small")
             self.ready.emit(str(path))
@@ -136,16 +170,20 @@ class Pyttsx3Worker(QThread):
         try:
             import pyttsx3
 
+            speech_text = _translate_to_chinese(self.text)
             engine = pyttsx3.init()
             engine.setProperty("rate", 160)
             voices = engine.getProperty("voices")
             for voice in voices:
                 name = voice.name.lower()
                 vid = voice.id.lower()
-                if any(k in name or k in vid for k in ("zira", "female", "indonesia", "id-id")):
+                if any(
+                    k in name or k in vid
+                    for k in ("chinese", "zh-cn", "zh_cn", "huihui", "yaoyao", "kangkang")
+                ):
                     engine.setProperty("voice", voice.id)
                     break
-            engine.say(self.text)
+            engine.say(speech_text)
             engine.runAndWait()
             self.finished_ok.emit()
         except Exception as exc:
@@ -214,7 +252,7 @@ class TtsPlayer(QObject):
             self._start_gtts(self._pending_text)
 
     def _start_gtts(self, text: str) -> None:
-        self._gen_worker = GttsWorker(text, lang="id")
+        self._gen_worker = GttsWorker(text, lang="zh-CN")
         self._gen_worker.ready.connect(self._on_audio_ready)
         self._gen_worker.error.connect(self._on_gtts_error)
         self._gen_worker.finished.connect(lambda: setattr(self, "_gen_worker", None))

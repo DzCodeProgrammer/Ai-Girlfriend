@@ -11,7 +11,7 @@ from desktop.tts_player import GeminiTtsWorker
 
 def main():
     print("Testing Gemini TTS...")
-    worker = GeminiTtsWorker("Halo, ini Luna. Senang bertemu denganmu.")
+    worker = GeminiTtsWorker("Hello, this is Luna. I'm glad to meet you.")
     try:
         path = worker._generate()
         print(f"OK - audio saved: {path}")

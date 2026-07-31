@@ -4,7 +4,7 @@ from pathlib import Path
 
 import httpx
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QFont, QTextCursor
+from PySide6.QtGui import QIcon, QTextCursor
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -27,7 +27,18 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backend.config import settings
+from desktop.avatar import AvatarLabel, avatar_exists, avatar_file_url
 from desktop.tts_player import TtsPlayer
+from desktop.theme import (
+    BRAND_CN,
+    BRAND_EN,
+    COLORS,
+    COMPANION_NAME,
+    STAGE_CN,
+    pick_display_font,
+    pick_ui_font,
+    stylesheet,
+)
 from desktop.voice_controller import VoiceController
 from desktop.waveform_widget import WaveformWidget
 
@@ -35,12 +46,12 @@ API_BASE = f"http://{settings.backend_host}:{settings.backend_port}"
 PROACTIVE_INTERVAL_MS = 10 * 60 * 1000
 
 STATE_LABELS = {
-    "idle": "Ready",
-    "recording": "Recording...",
-    "listening": "Listening...",
-    "transcribing": "Understanding...",
-    "waiting": "Luna is thinking...",
-    "speaking": "Luna is speaking...",
+    "idle": "待命 · Ready",
+    "recording": "录音中 · Recording...",
+    "listening": "聆听中 · Listening...",
+    "transcribing": "领会中 · Understanding...",
+    "waiting": f"{COMPANION_NAME} 思索中 · Thinking...",
+    "speaking": f"{COMPANION_NAME} 轻声细语 · Speaking...",
 }
 
 
@@ -106,8 +117,8 @@ class ChatWindow(QMainWindow):
         self.voice.error.connect(self._on_voice_error)
         self.voice.status_message.connect(self._on_voice_status)
 
-        self.setWindowTitle("AI GF — Luna")
-        self.resize(1100, 720)
+        self.setWindowTitle(f"{BRAND_CN} · {BRAND_EN} — 知己陪伴")
+        self.resize(1120, 740)
         self._build_ui()
         self._apply_styles()
         self._check_backend()
@@ -115,19 +126,52 @@ class ChatWindow(QMainWindow):
     def _build_ui(self):
         central = QWidget()
         self.setCentralWidget(central)
-        root = QHBoxLayout(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        brand_bar = QWidget()
+        brand_bar.setObjectName("brandBar")
+        brand_bar.setFixedHeight(72)
+        brand_row = QHBoxLayout(brand_bar)
+        brand_row.setContentsMargins(16, 8, 20, 8)
+        brand_row.setSpacing(12)
+
+        self.brand_avatar = AvatarLabel(56)
+        brand_row.addWidget(self.brand_avatar)
+
+        brand_text = QVBoxLayout()
+        brand_text.setSpacing(0)
+        title = QLabel(f"{BRAND_CN}  {BRAND_EN}")
+        title.setObjectName("brandTitle")
+        title.setFont(pick_display_font(20))
+        subtitle = QLabel("墨香知己 · EnglishSubtitles · MandarinVoice")
+        subtitle.setFont(pick_ui_font(9))
+        brand_text.addWidget(title)
+        brand_text.addWidget(subtitle)
+        brand_row.addLayout(brand_text)
+        brand_row.addStretch()
+        root.addWidget(brand_bar)
+
+        body = QWidget()
+        body_layout = QHBoxLayout(body)
+        body_layout.setContentsMargins(12, 12, 12, 12)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
 
         sidebar = QWidget()
+        sidebar.setObjectName("sidePanel")
         sidebar_layout = QVBoxLayout(sidebar)
-        sidebar_layout.addWidget(QLabel("Conversations"))
+        conv_title = QLabel("▸ 会话 · Conversations")
+        conv_title.setObjectName("sectionTitle")
+        conv_title.setFont(pick_ui_font(11, bold=True))
+        sidebar_layout.addWidget(conv_title)
 
         self.conv_list = QListWidget()
         self.conv_list.itemClicked.connect(self._on_conv_selected)
         sidebar_layout.addWidget(self.conv_list)
 
-        new_btn = QPushButton("+ New Chat")
+        new_btn = QPushButton("+ 新语 · New Chat")
         new_btn.clicked.connect(self._create_conversation)
         sidebar_layout.addWidget(new_btn)
 
@@ -136,9 +180,24 @@ class ChatWindow(QMainWindow):
         chat_panel = QWidget()
         chat_layout = QVBoxLayout(chat_panel)
 
-        header = QLabel("Chat with Luna")
-        header.setFont(QFont("Segoe UI", 14, QFont.Weight.Bold))
-        chat_layout.addWidget(header)
+        chat_header = QWidget()
+        chat_header_row = QHBoxLayout(chat_header)
+        chat_header_row.setContentsMargins(0, 0, 0, 0)
+        chat_header_row.setSpacing(10)
+        self.chat_avatar = AvatarLabel(40)
+        chat_header_row.addWidget(self.chat_avatar)
+        header_text = QVBoxLayout()
+        header_text.setSpacing(0)
+        header = QLabel(f"与{COMPANION_NAME}闲谈 · Chat")
+        header.setObjectName("headerTitle")
+        header.setFont(pick_display_font(15))
+        banner = QLabel("字幕 English · 配音 普通话")
+        banner.setFont(pick_ui_font(9))
+        header_text.addWidget(header)
+        header_text.addWidget(banner)
+        chat_header_row.addLayout(header_text)
+        chat_header_row.addStretch()
+        chat_layout.addWidget(chat_header)
 
         self.chat_display = QTextEdit()
         self.chat_display.setReadOnly(True)
@@ -146,19 +205,19 @@ class ChatWindow(QMainWindow):
 
         self.voice_panel = QWidget()
         voice_layout = QVBoxLayout(self.voice_panel)
-        self.voice_status = QLabel("Ready")
+        self.voice_status = QLabel("待命 · Ready")
         self.voice_status.setObjectName("voiceStatus")
         self.voice_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.voice_status.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
+        self.voice_status.setFont(pick_ui_font(12, bold=True))
         voice_layout.addWidget(self.voice_status)
 
         self.waveform = WaveformWidget()
         voice_layout.addWidget(self.waveform)
 
-        self.big_mic_btn = QPushButton("🎤  Hold to Talk")
+        self.big_mic_btn = QPushButton("🎤  按住说话 · Hold to Talk")
         self.big_mic_btn.setObjectName("bigMicBtn")
         self.big_mic_btn.setMinimumHeight(56)
-        self.big_mic_btn.setFont(QFont("Segoe UI", 13, QFont.Weight.Bold))
+        self.big_mic_btn.setFont(pick_ui_font(13, bold=True))
         self.big_mic_btn.pressed.connect(self._on_mic_pressed)
         self.big_mic_btn.released.connect(self._on_mic_released)
         voice_layout.addWidget(self.big_mic_btn)
@@ -170,7 +229,7 @@ class ChatWindow(QMainWindow):
         self.typing_bar.setFixedHeight(36)
         typing_row = QHBoxLayout(self.typing_bar)
         typing_row.setContentsMargins(12, 4, 12, 4)
-        self.typing_label = QLabel("Luna is typing.")
+        self.typing_label = QLabel(f"{COMPANION_NAME} 正在落笔…")
         self.typing_label.setObjectName("typingLabel")
         typing_row.addWidget(self.typing_label)
         self.typing_bar.hide()
@@ -183,17 +242,17 @@ class ChatWindow(QMainWindow):
         self.mic_btn = QPushButton("🎤")
         self.mic_btn.setObjectName("micBtn")
         self.mic_btn.setFixedSize(44, 44)
-        self.mic_btn.setToolTip("Hold to talk")
+        self.mic_btn.setToolTip("按住说话 · Hold to talk")
         self.mic_btn.pressed.connect(self._on_mic_pressed)
         self.mic_btn.released.connect(self._on_mic_released)
         input_row.addWidget(self.mic_btn)
 
         self.input_field = QLineEdit()
-        self.input_field.setPlaceholderText("Type your message...")
+        self.input_field.setPlaceholderText("写下一句… Write a message…")
         self.input_field.returnPressed.connect(self._send_message)
         input_row.addWidget(self.input_field)
 
-        send_btn = QPushButton("Send")
+        send_btn = QPushButton("寄语 · Send")
         send_btn.clicked.connect(self._send_message)
         input_row.addWidget(send_btn)
         chat_layout.addWidget(self.text_input_row)
@@ -201,15 +260,19 @@ class ChatWindow(QMainWindow):
         splitter.addWidget(chat_panel)
 
         status_panel = QWidget()
+        status_panel.setObjectName("statusPanel")
         status_layout = QVBoxLayout(status_panel)
-        status_layout.addWidget(QLabel("Relationship"))
+        rel_title = QLabel("▸ 情谊 · Bond")
+        rel_title.setObjectName("sectionTitle")
+        rel_title.setFont(pick_ui_font(11, bold=True))
+        status_layout.addWidget(rel_title)
 
-        self.stage_label = QLabel("Stage: —")
-        self.affection_label = QLabel("Affection: —")
-        self.trust_label = QLabel("Trust: —")
-        self.familiarity_label = QLabel("Familiarity: —")
-        self.mood_label = QLabel("Mood: —")
-        self.emotion_label = QLabel("Your emotion: —")
+        self.stage_label = QLabel("缘分：—")
+        self.affection_label = QLabel("情意：—")
+        self.trust_label = QLabel("信任：—")
+        self.familiarity_label = QLabel("熟稔：—")
+        self.mood_label = QLabel("心绪：—")
+        self.emotion_label = QLabel("你的心情：—")
 
         for lbl in (
             self.stage_label,
@@ -219,92 +282,43 @@ class ChatWindow(QMainWindow):
             self.mood_label,
             self.emotion_label,
         ):
+            lbl.setObjectName("relValue")
+            lbl.setFont(pick_ui_font(10))
             status_layout.addWidget(lbl)
 
         status_layout.addSpacing(12)
-        status_layout.addWidget(QLabel("Settings"))
+        set_title = QLabel("▸ 设置 · Settings")
+        set_title.setObjectName("sectionTitle")
+        set_title.setFont(pick_ui_font(11, bold=True))
+        status_layout.addWidget(set_title)
 
-        self.tts_toggle = QCheckBox("Voice (TTS)")
+        self.tts_toggle = QCheckBox("配音 · Voice (TTS)")
         self.tts_toggle.setChecked(True)
         self.tts_toggle.toggled.connect(self._on_tts_toggled)
         status_layout.addWidget(self.tts_toggle)
 
-        self.voice_mode_toggle = QCheckBox("Voice Mode (hands-free)")
+        self.voice_mode_toggle = QCheckBox("语音闲谈 · Hands-free")
         self.voice_mode_toggle.toggled.connect(self._on_voice_mode_toggled)
         status_layout.addWidget(self.voice_mode_toggle)
 
-        self.proactive_toggle = QCheckBox("Proactive messages")
+        self.proactive_toggle = QCheckBox("主动问候 · Proactive")
         self.proactive_toggle.setChecked(True)
         status_layout.addWidget(self.proactive_toggle)
 
         status_layout.addStretch()
+        footer = QLabel("朱砂 · 墨韵 · 金辉")
+        footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        footer.setFont(pick_ui_font(8))
+        status_layout.addWidget(footer)
         splitter.addWidget(status_panel)
 
-        splitter.setSizes([220, 620, 200])
-        root.addWidget(splitter)
+        splitter.setSizes([230, 640, 220])
+        body_layout.addWidget(splitter)
+        root.addWidget(body, stretch=1)
 
     def _apply_styles(self):
-        self.setStyleSheet("""
-            QMainWindow, QWidget {
-                background-color: #1a1a2e;
-                color: #eaeaea;
-            }
-            QTextEdit, QLineEdit, QListWidget {
-                background-color: #16213e;
-                border: 1px solid #0f3460;
-                border-radius: 8px;
-                padding: 8px;
-                color: #eaeaea;
-            }
-            QPushButton {
-                background-color: #e94560;
-                color: white;
-                border: none;
-                border-radius: 8px;
-                padding: 8px 16px;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                background-color: #ff6b6b;
-            }
-            QPushButton#micBtn {
-                font-size: 18px;
-                padding: 4px;
-                border-radius: 22px;
-            }
-            QPushButton#micBtn:pressed, QPushButton#bigMicBtn:pressed {
-                background-color: #c73652;
-            }
-            QPushButton#bigMicBtn {
-                border-radius: 28px;
-                background-color: #e94560;
-            }
-            QLabel {
-                color: #a0a0b0;
-            }
-            QLabel#voiceStatus {
-                color: #ffb3c1;
-                padding: 8px;
-            }
-            QLabel#typingLabel {
-                color: #ffb3c1;
-                font-style: italic;
-                font-size: 13px;
-            }
-            QWidget#typingBar {
-                background-color: #2a1a30;
-                border: 1px solid #e94560;
-                border-radius: 8px;
-            }
-            QCheckBox {
-                color: #a0a0b0;
-                spacing: 8px;
-            }
-            QCheckBox::indicator {
-                width: 16px;
-                height: 16px;
-            }
-        """)
+        self.setStyleSheet(stylesheet())
+        self.setFont(pick_ui_font(10))
 
     def _setup_logging(self):
         log_dir = ROOT / "data"
@@ -326,16 +340,16 @@ class ChatWindow(QMainWindow):
             self.tts_toggle.setChecked(True)
             self.text_input_row.hide()
             self.voice_panel.show()
-            self.big_mic_btn.setText("🎤  Voice Mode Active")
+            self.big_mic_btn.setText("🎤  语音闲谈开启 · Voice Mode Active")
             self.big_mic_btn.setEnabled(False)
             self.voice.start_voice_mode()
-            self._append_system("Voice mode on — just speak naturally. Luna will listen.")
+            self._append_system("语音模式已开 — 自然说话即可。月华正听着。")
         else:
             self.voice.stop_voice_mode()
             self.voice_panel.hide()
             self.text_input_row.show()
             self.big_mic_btn.setEnabled(True)
-            self._append_system("Voice mode off — back to text chat.")
+            self._append_system("语音模式已关 — 回到文字闲谈。")
 
     def _on_mic_pressed(self):
         if self.voice_mode_toggle.isChecked():
@@ -343,7 +357,9 @@ class ChatWindow(QMainWindow):
         if self.tts.is_speaking:
             self.tts.stop()
         self.voice.start_ptt()
-        self.mic_btn.setStyleSheet("background-color: #c73652; border-radius: 22px;")
+        self.mic_btn.setStyleSheet(
+            f"background-color: {COLORS['vermillion_deep']}; border-radius: 22px;"
+        )
 
     def _on_mic_released(self):
         if self.voice_mode_toggle.isChecked():
@@ -355,13 +371,13 @@ class ChatWindow(QMainWindow):
         label = STATE_LABELS.get(state, state)
         self.voice_status.setText(label)
         if state == "recording":
-            self.voice_status.setStyleSheet("color: #ff6b6b;")
+            self.voice_status.setStyleSheet(f"color: {COLORS['vermillion_hot']};")
         elif state == "listening":
-            self.voice_status.setStyleSheet("color: #6c9eff;")
+            self.voice_status.setStyleSheet(f"color: {COLORS['jade']};")
         elif state == "speaking":
-            self.voice_status.setStyleSheet("color: #e94560;")
+            self.voice_status.setStyleSheet(f"color: {COLORS['gold_soft']};")
         else:
-            self.voice_status.setStyleSheet("color: #ffb3c1;")
+            self.voice_status.setStyleSheet(f"color: {COLORS['gold_soft']};")
 
     def _on_voice_level(self, level: float):
         self.waveform.set_level(level)
@@ -371,7 +387,7 @@ class ChatWindow(QMainWindow):
             if level < 0.004:
                 self._low_level_ticks += 1
                 if self._low_level_ticks == 40:
-                    self.voice_status.setText("Mic pelan — dekatkan mic / cek Windows mic volume")
+                    self.voice_status.setText("麦克风偏弱 — 靠近一些 / 检查系统音量")
             else:
                 self._low_level_ticks = 0
 
@@ -385,7 +401,7 @@ class ChatWindow(QMainWindow):
     def _on_voice_error(self, msg: str):
         self.voice_status.setText(msg[:80])
         if "No speech" not in msg and "too short" not in msg.lower():
-            QMessageBox.warning(self, "Voice Error", msg)
+            QMessageBox.warning(self, "语音 · Voice Error", msg)
 
     def _on_luna_speaking(self):
         self.voice.on_luna_speaking()
@@ -403,18 +419,18 @@ class ChatWindow(QMainWindow):
         self.typing_timer.start(400)
 
     def _render_typing(self):
-        dots = "." * ((self._typing_dots % 3) + 1)
-        self.typing_label.setText(f"Luna is typing{dots}")
+        dots = "。" * ((self._typing_dots % 3) + 1)
+        self.typing_label.setText(f"{COMPANION_NAME} 正在落笔{dots}")
 
     def _insert_typing_in_chat(self):
         self._remove_typing_from_chat()
         cursor = self.chat_display.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.End)
         self._typing_start_pos = cursor.position()
-        dots = "." * ((self._typing_dots % 3) + 1)
+        dots = "。" * ((self._typing_dots % 3) + 1)
         self.chat_display.append(
-            '<p style="color:#ffb3c1;font-style:italic;margin:6px 0;">'
-            f"Luna is typing{dots}"
+            f'<p style="color:{COLORS["gold_soft"]};font-style:italic;margin:6px 0;">'
+            f"{COMPANION_NAME} 正在落笔{dots}"
             "</p>"
         )
         self._scroll_chat_to_bottom()
@@ -496,13 +512,17 @@ class ChatWindow(QMainWindow):
         self.voice.on_luna_done()
 
         if "Connect" in msg or "refused" in msg.lower():
-            QMessageBox.critical(self, "Backend Offline", "Start backend:\n  python run_backend.py")
+            QMessageBox.critical(
+                self,
+                "后端未开 · Backend Offline",
+                "请先启动后端：\n  python run_backend.py",
+            )
         elif "quota" in msg.lower() or "429" in msg:
-            QMessageBox.critical(self, "API Quota Exceeded", f"{msg}\n\nCheck aistudio.google.com")
+            QMessageBox.critical(self, "额度不足 · Quota", f"{msg}\n\nCheck aistudio.google.com")
         elif "api key" in msg.lower() or "401" in msg:
-            QMessageBox.critical(self, "API Key Error", f"{msg}\n\nCheck .env")
+            QMessageBox.critical(self, "密钥错误 · API Key", f"{msg}\n\nCheck .env")
         elif "not_due" not in msg:
-            QMessageBox.warning(self, "Error", msg)
+            QMessageBox.warning(self, "提示 · Notice", msg)
 
     def _load_conversations(self):
         self._run_worker("GET", "/conversations", self._on_conversations_loaded)
@@ -529,7 +549,7 @@ class ChatWindow(QMainWindow):
         self.conversation_id = conv["id"]
         self._load_conversations()
         self.chat_display.clear()
-        self._append_system("New conversation started. Say hi to Luna!")
+        self._append_system(f"新会话已开。向{COMPANION_NAME}打个招呼吧。")
         self._load_relationship()
 
     def _on_conv_selected(self, item: QListWidgetItem):
@@ -549,7 +569,7 @@ class ChatWindow(QMainWindow):
     def _on_messages_loaded(self, messages: list):
         self.chat_display.clear()
         if not messages:
-            self._append_system("No messages yet. Start chatting!")
+            self._append_system("尚无消息。写下一句吧。")
             return
         for msg in messages:
             self._append_message(msg["role"], msg["content"], msg.get("emotion"))
@@ -564,11 +584,13 @@ class ChatWindow(QMainWindow):
         )
 
     def _update_relationship(self, rel: dict):
-        self.stage_label.setText(f"Stage: {rel['stage'].replace('_', ' ').title()}")
-        self.affection_label.setText(f"Affection: {rel['affection']:.0%}")
-        self.trust_label.setText(f"Trust: {rel['trust']:.0%}")
-        self.familiarity_label.setText(f"Familiarity: {rel['familiarity']:.0%}")
-        self.mood_label.setText(f"Mood: {rel['mood'].title()}")
+        stage_key = rel["stage"]
+        stage_cn = STAGE_CN.get(stage_key, stage_key)
+        self.stage_label.setText(f"缘分：{stage_cn} · {stage_key.replace('_', ' ').title()}")
+        self.affection_label.setText(f"情意：{rel['affection']:.0%}")
+        self.trust_label.setText(f"信任：{rel['trust']:.0%}")
+        self.familiarity_label.setText(f"熟稔：{rel['familiarity']:.0%}")
+        self.mood_label.setText(f"心绪：{rel['mood'].title()}")
 
     def _on_relationship_loaded(self, rel: dict):
         self._update_relationship(rel)
@@ -578,9 +600,9 @@ class ChatWindow(QMainWindow):
             text = self.input_field.text().strip()
         if not text or self.conversation_id is None or self._is_waiting:
             if text and self.conversation_id is None:
-                self.voice.status_message.emit("Pilih conversation dulu")
+                self.voice.status_message.emit("请先选择会话")
             elif text and self._is_waiting:
-                self.voice.status_message.emit("Luna masih memproses pesan sebelumnya...")
+                self.voice.status_message.emit(f"{COMPANION_NAME} 还在写上一句…")
             return False
 
         self.input_field.clear()
@@ -610,12 +632,14 @@ class ChatWindow(QMainWindow):
 
         self._update_relationship(data["relationship"])
         self.emotion_label.setText(
-            f"Your emotion: {data['detected_emotion'].title()} "
+            f"你的心情：{data['detected_emotion'].title()} "
             f"({data['intensity']:.0%})"
         )
 
     def _append_system(self, text: str):
-        self.chat_display.append(f'<p style="color:#888;"><i>{text}</i></p>')
+        self.chat_display.append(
+            f'<p style="color:{COLORS["muted"]};"><i>— {text} —</i></p>'
+        )
         self._scroll_chat_to_bottom()
 
     def _append_message(
@@ -626,20 +650,35 @@ class ChatWindow(QMainWindow):
         proactive: bool = False,
     ):
         if role == "user":
-            color = "#6c9eff"
-            name = "You"
+            color = COLORS["user"]
+            name = "你 · You"
+            avatar_html = ""
         else:
-            color = "#e94560"
-            name = "Luna"
-        emo = f' <span style="color:#888;font-size:11px;">({emotion})</span>' if emotion else ""
+            color = COLORS["vermillion"]
+            name = COMPANION_NAME
+            if avatar_exists():
+                src = avatar_file_url(48)
+                avatar_html = (
+                    f'<img src="{src}" width="28" height="28" '
+                    f'style="vertical-align:middle;margin-right:6px;"/>'
+                )
+            else:
+                avatar_html = ""
+        emo = (
+            f' <span style="color:{COLORS["muted"]};font-size:11px;">({emotion})</span>'
+            if emotion
+            else ""
+        )
         badge = (
-            ' <span style="color:#888;font-size:10px;">[reached out]</span>'
+            f' <span style="color:{COLORS["gold"]};font-size:10px;">[主动问候]</span>'
             if proactive
             else ""
         )
         safe = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         self.chat_display.append(
-            f'<p><b style="color:{color};">{name}{emo}{badge}:</b> {safe}</p>'
+            f'<p style="margin:8px 0;">'
+            f'{avatar_html}<b style="color:{color};">{name}{emo}{badge}</b><br/>'
+            f'<span style="color:{COLORS["cream"]};">{safe}</span></p>'
         )
         self._scroll_chat_to_bottom()
 
@@ -650,8 +689,12 @@ class ChatWindow(QMainWindow):
 
 
 def main():
+    from desktop.avatar import AVATAR_PATH
+
     app = QApplication(sys.argv)
-    app.setFont(QFont("Segoe UI", 10))
+    app.setFont(pick_ui_font(10))
+    if AVATAR_PATH.is_file():
+        app.setWindowIcon(QIcon(str(AVATAR_PATH)))
     window = ChatWindow()
     window.show()
     sys.exit(app.exec())

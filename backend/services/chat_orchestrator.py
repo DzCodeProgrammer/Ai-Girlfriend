@@ -22,7 +22,7 @@ class ChatOrchestrator:
     def list_conversations(self) -> list[Conversation]:
         return self.db.query(Conversation).order_by(Conversation.updated_at.desc()).all()
 
-    def create_conversation(self, title: str = "New Chat") -> Conversation:
+    def create_conversation(self, title: str = "新语 · New Chat") -> Conversation:
         conv = Conversation(title=title)
         self.db.add(conv)
         self.db.commit()
@@ -91,7 +91,7 @@ class ChatOrchestrator:
         self.db.add(user_msg)
         self.db.add(assistant_msg)
 
-        if conv.title == "New Chat" and len(user_message) > 0:
+        if conv.title in ("New Chat", "新语 · New Chat") and len(user_message) > 0:
             conv.title = user_message[:40] + ("..." if len(user_message) > 40 else "")
 
         self.db.commit()
